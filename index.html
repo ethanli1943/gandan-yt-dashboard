@@ -460,7 +460,7 @@
 
     html += '<div class="section grid g-2">';
     html += '<div class="card"><h2>自然流量從哪裡來</h2><p class="hint">近 28 天，不含廣告。搜尋高＝標題關鍵字有效；首頁與訂閱高＝演算法在推。</p><div class="bars" id="sources"></div></div>';
-    html += '<div class="card"><h2>投流候選</h2><p class="hint">近 28 天沒投廣告，自然觀看是同類影片中位數 1.5 倍以上。發布不到 28 天的新片改跟同類影片的「首 7 天」比，才不會因為天數少而吃虧；未滿 7 天的先不列。系統只提名，要不要投由行銷部決定。</p><div class="cands" id="cands"></div></div>';
+    html += '<div class="card"><h2>投流候選</h2><p class="hint">近 28 天沒投廣告，自然觀看是<b>同類影片在同一個年齡</b>的中位數 1.5 倍以上。不到 28 天比首 7 天；28–90 天比上架到同一天數的累計；超過 90 天只跟還有流量的舊片比近 28 天。未滿 7 天、或近 28 天不到 300 次觀看的不列。系統只提名，要不要投由行銷部決定。</p><div class="cands" id="cands"></div></div>';
     html += '</div>';
 
     html += '<div class="section card"><div class="chart-head"><div><h2>自然表現排行</h2><p class="hint" id="rankHint"></p></div>' +
@@ -505,7 +505,7 @@
       '<li>排序：倍數高的在前。</li>' +
       '<li>只從研究的 23 個設計／裝修專業頻道挑，不含甘丹自己；觀看數與倍數每週一自動更新。</li></ol></details>' +
       '<div class="scroll" id="topicMap"></div>' +
-      '<div class="breakouts"><h3>近 60 天新爆片</h3><p class="hint">專業頻道近 60 天上架、已是該頻道平常 2 倍以上、沒有投流嫌疑、不是業配的片，每週一自動換新（一個頻道最多 2 支）。' +
+      '<div class="breakouts"><h3>近 60 天新爆片</h3><p class="hint">專業頻道近 60 天上架、已是該頻道平常 2 倍以上、沒有投流嫌疑、不是業配、至少 5,000 觀看的片，每週一自動換新（一個頻道最多 2 支）；生活娛樂與聊時事、聊股市的單元不列。' +
       '<b>先看它的題材評級是不是長期強，再決定要不要跟</b>，不要只追上週的爆片。</p><div id="breakouts"></div></div>' +
       '<div class="breakouts"><h3>近 60 天新爆 Shorts</h3><p class="hint">專業頻道近 60 天上架的 Shorts（3 分鐘以內），已是該頻道<b>平常 Shorts</b> 的 2 倍以上、沒有投流嫌疑、至少 5,000 觀看。Shorts 不分題材，所以沒有題材標籤；一個頻道最多 2 支、最多 10 支。</p><div id="shortBreakouts"></div></div>' +
       '<div class="breakouts"><h3>不限時間爆款長片</h3><p class="hint" id="allTimeHint"></p><div id="allTimeHits"></div></div></div>';
@@ -625,8 +625,10 @@
     return c.length ? c.map(function (v) {
       return '<div class="cand"><div class="badge">' + v.ratio.toFixed(1) + '<small>倍</small></div><div>' + vlink(v, 't') +
         '<div class="m">' + esc(v.type) + (v.basis === '首7天'
-          ? ' · 新片（發布第 ' + v.age + ' 天）· 首 7 天自然 ' + fmt(v.first7) + '，跟同類首 7 天比'
-          : ' · 近 28 天自然 ' + fmt(v.organic28) + '，跟同類近 28 天比') + '</div></div></div>';
+          ? ' · 新片（發布第 ' + v.age + ' 天）· 首 7 天自然 ' + fmt(v.first7) + '，同類中位 ' + fmt(v.base)
+          : v.basis === '同齡累計'
+          ? ' · 發布第 ' + v.age + ' 天 · 累計自然 ' + fmt(v.value) + '，同類到第 ' + v.age + ' 天中位 ' + fmt(v.base) + ' · 近 28 天 ' + fmt(v.organic28)
+          : ' · 舊片 · 近 28 天自然 ' + fmt(v.organic28) + '，還有流量的同類舊片中位 ' + fmt(v.base)) + '</div></div></div>';
     }).join('') : '<div class="empty">這個類型目前沒有符合條件的影片。</div>';
   }
   function vurl(id) { return /^[A-Za-z0-9_-]{11}$/.test(id || '') ? 'https://www.youtube.com/watch?v=' + id : ''; }
@@ -674,16 +676,21 @@
     if (v.ratio2 != null) return v.ratio2 < 0.5 ? '既有觀眾不買單，檢查題材與封面' : v.ratio2 >= 1 ? '開局比同期好，等第 7 天看擴散' : '開局普通，等第 7 天看擴散';
     return '資料還沒進來（落後約 3 天）';
   }
+  /* 縮圖點閱率（2026-12-25）：只放數字與平常值，不亮燈，因為還沒有驗證過的門檻；Shorts 多半從動態滑到，不看縮圖，所以不列 */
+  function ctrCell(v) {
+    if (v.ctr7 == null) return '—';
+    return v.ctr7.toFixed(1) + '%<div class="sub2">' + (v.ctrBase != null ? '平常 ' + v.ctrBase.toFixed(1) + '%・' : '') + '曝光 ' + compact(v.imp7) + (v.ctrDays != null && v.ctrDays < 7 ? '・前 ' + v.ctrDays + ' 天' : '') + '</div>';
+  }
   function drawLaunch(d, k) {
     var L = d.launch || {}, list = Array.isArray(L) ? (k === 'long' ? L : []) : (L[k] || []), sh = k === 'shorts';
     $('#launchHint').textContent = sh
       ? '近 60 天上架的 Shorts，只跟其他 Shorts 比（同期中位用它之前 10 支 Shorts）。燈號門檻暫時沿用長片，選題研究沒有做 Shorts，還沒用甘丹數據驗證，先當參考。Shorts 的觀看主要來自 Shorts 動態，不是訂閱者。'
-      : '近 60 天上架的長片，照拍片前審片表的拍後檢討門檻亮燈。前兩天看既有觀眾買不買單；第 2→7 天成長看有沒有擴散到新觀眾；首 28 天看最後表現。都用自然觀看，資料落後約 3 天。曝光數與縮圖點閱率還沒接，要到 YouTube 工作室看。';
-    $('#launch').innerHTML = list.length ? '<table><thead><tr><th>影片</th><th class="num">累計總觀看</th><th class="num">前兩天自然</th><th class="num">÷同期中位</th><th class="num">第 2→7 天成長</th><th class="num">首 28 天÷同類</th><th>判讀</th></tr></thead><tbody>' +
+      : '近 60 天上架的長片，照拍片前審片表的拍後檢討門檻亮燈。前兩天看既有觀眾買不買單；第 2→7 天成長看有沒有擴散到新觀眾；首 28 天看最後表現。都用自然觀看，資料落後約 3 天。縮圖點閱率跟它之前 10 支長片的中位比：開局弱而且點閱率也低，先改標題封面；點閱率正常但曝光少，是演算法沒推。';
+    $('#launch').innerHTML = list.length ? '<table><thead><tr><th>影片</th><th class="num">累計總觀看</th><th class="num">前兩天自然</th><th class="num">÷同期中位</th>' + (sh ? '' : '<th class="num">首 7 天縮圖點閱率</th>') + '<th class="num">第 2→7 天成長</th><th class="num">首 28 天÷同類</th><th>判讀</th></tr></thead><tbody>' +
       list.map(function (v) {
         return '<tr class="crow" tabindex="0" aria-expanded="false" data-card="' + esc(v.id) + '"><td>' + vlink(v, 'ttl') + '<span class="clabel" aria-hidden="true">成績單<span class="cchev">▾</span></span><div class="sub2">' + esc(v.pub) + ' 上架・第 ' + v.age + ' 天' + (v.tag ? '<span class="tag topic">' + esc(v.tag) + '</span>' : '') + '</div></td>' +
           '<td class="num">' + fmt(v.total) + (v.total != null ? '<div class="sub2">' + (v.ads ? '自然 ' + fmt(v.total - v.ads) + '・廣告 ' + fmt(v.ads) : '全部是自然') + '</div>' : '') + '</td>' +
-          '<td class="num">' + fmt(v.first2) + '</td><td class="num">' + light(v.ratio2, 0.5, 1) + '</td><td class="num">' + light(v.growth7, 1.5, 2.5001, 1, ' 倍') + '</td>' +
+          '<td class="num">' + fmt(v.first2) + '</td><td class="num">' + light(v.ratio2, 0.5, 1) + '</td>' + (sh ? '' : '<td class="num">' + ctrCell(v) + '</td>') + '<td class="num">' + light(v.growth7, 1.5, 2.5001, 1, ' 倍') + '</td>' +
           '<td class="num">' + light(v.ratio28, 0.5001, 1.5) + '</td><td class="verdict">' + esc(launchVerdict(v)) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="empty">近 60 天沒有上架' + (sh ? ' Shorts' : '長片') + '。</div>';
   }
@@ -889,10 +896,10 @@
     '企劃': ['拍前真的打過分數的企劃。', '這類的對錯才是審片表真正的成績。'],
     '訂閱增加': ['近 28 天因為這支片而訂閱頻道的人數；下面是讚、留言、分享數。', '訂閱增加多＝新觀眾看完願意留下來，是信任的訊號。'],
     '近 28 天自然流量來源': ['這支片最近 28 天的自然觀看是從哪裡來的。', '百分比是占自然觀看的比例。搜尋高＝長尾流量；首頁與訂閱高＝靠演算法與老觀眾。'],
-    '倍': ['自然觀看是同類影片中位數的幾倍。', '新片用首 7 天比，舊片用近 28 天比；1.5 倍以上才會列為投流候選。'],
+    '倍': ['自然觀看是同類影片在同一個年齡的中位數的幾倍。', '新片比首 7 天，28–90 天比累計，更舊的片只跟還有流量的舊片比；1.5 倍以上才會列為投流候選。'],
     '長片': ['一般橫式影片（超過 3 分鐘）。', '長片只跟長片比。'],
     'Shorts': ['3 分鐘以內的直式短影音。', '觀看主要來自 Shorts 滑動頁，數字不能跟長片比。'],
-    '近 60 天新爆片': ['競品專業頻道近 60 天上架、已經是該頻道平常 2 倍以上的影片。', '已排除疑似投流和業配。先看它的題材評級是不是長期強，再決定要不要跟。'],
+    '近 60 天新爆片': ['競品專業頻道近 60 天上架、已經是該頻道平常 2 倍以上的影片。', '已排除疑似投流、業配、不到 5,000 觀看、生活娛樂與時事單元。先看它的題材評級是不是長期強，再決定要不要跟。'],
     '近 60 天新爆 Shorts': ['競品專業頻道近 60 天上架、已經是該頻道平常 Shorts 2 倍以上的 Shorts。', 'Shorts 跟 Shorts 比、長片跟長片比；看開頭鉤子和題目怎麼下，可以借給甘丹的 Shorts。'],
     '不限時間爆款長片': ['競品專業頻道有史以來，相對自己平常表現最好的 20 支長片。', '這些是「長青題材」：做得好可以被搜尋和推薦好幾年。'],
     '未標題材': ['還沒有題材標籤的影片。', '每月 AI 分類會自動補標，也可以到試算表「影片題材」分頁手動填。'],
@@ -1077,6 +1084,7 @@
     '新片檢查': dl([
       ['累計總觀看', '這支片從上架到資料截止日的全部觀看（自然＋廣告），下面小字分開列。跟 YouTube 工作室的總觀看是同一個概念，但資料落後約 3 天，數字會比工作室少一點。'],
       ['前兩天 ÷ 同期中位', '上架前 2 天的自然觀看，除以前 10 支同類片同一階段的中位數。代表<b>既有觀眾買不買單</b>，主要看題材、標題、封面。&lt;0.5 紅、≥1 綠。'],
+      ['首 7 天縮圖點閱率', 'YouTube 把縮圖秀出來 100 次，有幾次被點。「平常」是它之前 10 支長片的中位，「曝光」是縮圖被秀出來的次數。開局弱時用它分辨原因：<b>點閱率比平常低＝標題封面沒人想點；點閱率正常但曝光少＝演算法沒推</b>。只有長片有；資料從 2026-09-10 開始。'],
       ['第 2→7 天成長', '首 7 天 ÷ 首 2 天。代表<b>演算法有沒有推出去</b>。紅燈＝只有訂閱者看、沒擴散到新觀眾，常見原因是開頭留不住新觀眾。&lt;1.5 紅、&gt;2.5 綠。'],
       ['首 28 天 ÷ 同類中位', '最終成績，1＝普通、2＝同類平均的兩倍。&lt;0.5 紅、&gt;1.5 綠。'],
       ['Shorts', '只跟甘丹自己的 Shorts 比；門檻沿用長片、還沒驗證（2027-01 會回測）。'],
@@ -1090,7 +1098,8 @@
       ['Shorts 動態', '從 Shorts 滑過來的。'],
       ['外部連結', 'FB、LINE 等外部分享帶進來的。']]),
     '投流候選': dl([
-      ['條件', '近 28 天沒投廣告，自然觀看卻是同類片中位數 1.5 倍以上；未滿 28 天的新片改用「首 7 天」跟同類首 7 天比，未滿 7 天不列。'],
+      ['條件', '近 28 天沒投廣告，自然觀看是同類片在同一個年齡的中位數 1.5 倍以上。不到 28 天比首 7 天；28–90 天比上架到同一天數的累計；超過 90 天只跟還有流量的舊片比近 28 天。未滿 7 天、近 28 天不到 300 次觀看、或同類不到 3 支可比的不列。'],
+      ['2026-12-25 改過算法', '以前拿所有影片的近 28 天中位當分母，裡面多半是沒流量的老片，倍數會衝到一百多倍。現在的倍數比較小，但才是真的。'],
       ['意思', '它自己就跑得動，加一點預算最划算。長片、Shorts 分開列。系統只提名，投不投由行銷部決定。']]),
     '自然表現排行': dl([
       ['同類比值', '這段期間的自然觀看 ÷ 同類型（長片／Shorts）影片的中位數。≥1.5 綠、≤0.5 紅。'],
@@ -1282,7 +1291,7 @@
   function drawAlerts(d) {
     if (!$('#alerts')) return;
     var A = d.alerts || [];
-    $('#alertHint').textContent = '程式每天自動檢查：鈞播報表跟 YouTube 後台的廣告觀看對不上、某個平台連 2 週不到平常一半、資料停更。只列算得出來的事，原因要再查。';
+    $('#alertHint').textContent = '程式每天自動檢查：鈞播報表跟 YouTube 後台的廣告觀看對不上、某個平台連 2 週不到平常一半、資料停更。每小時檢查：官網與諮詢表單打不打得開、題材分類有沒有跑、縮圖點閱率資料有沒有進來。只列算得出來的事，原因要再查。';
     $('#alerts').innerHTML = A.length ? A.map(function (x) {
       return '<div class="alert ' + (x.level === 'red' ? 'red' : 'orange') + '"><span class="lv">' + (x.level === 'red' ? '⚠ 嚴重' : '● 注意') + '</span><span class="tt">' + esc(x.title) + '</span>' +
         '<button class="golink" type="button" data-go="' + esc(x.tab || 'home') + '">看詳細 →</button><span class="dt">' + esc(x.detail) + '</span></div>';
@@ -1673,7 +1682,7 @@
     '近 60 天新爆片': '每週一 07:00 自動換新。只列已經分好題材的片，所以每月 1 號分類之後才上架的新片，要等下個月 1 號才會出現。',
     '近 60 天新爆 Shorts': '每週一 07:00 跟競品更新一起換新；Shorts 不分題材，上架滿 7 天就會出現。',
     '不限時間爆款長片': '每週二 07:00 自動掃描（最久沒掃的頻道先掃，一次約 4 分鐘，掃不完下週接著掃）。',
-    '需要注意': '每天自動檢查（YouTube 06:00、FB／IG 07:00、鈞播週報 08:00 更新後）。',
+    '需要注意': '每天自動檢查（YouTube 06:00、FB／IG 07:00、鈞播週報 08:00 更新後）；官網、題材分類、點閱率資料每小時檢查。',
     '名單與成交': '每天 06:00 從「甘丹表單名單」試算表同步筆數；花費跟著鈞播週報（通常每週二）更新。',
     '一眼看': '數字每天自動更新；名單與諮詢每天 06:00 從甘丹表單名單、影片來源追蹤同步。',
     '同一支片，三個平台': '每天自動更新：YouTube 06:00、FB／IG 07:00。',
